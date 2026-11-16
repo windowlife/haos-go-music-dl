@@ -1,0 +1,58 @@
+name: Sync GoMusicDL add-on version
+
+on:
+  schedule:
+    - cron: '17 0 * * *' # 08:17 Beijing time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-go-music-dl-version
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check upstream release and update version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api repos/guohuiyuan/go-music-dl/releases/latest --jq '.tag_name')"
+          python3 - "$tag" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          match = re.fullmatch(r'v?([0-9]+\.[0-9]+\.[0-9]+)', tag)
+          if not match:
+              raise SystemExit(f"Unexpected upstream release tag: {tag!r}")
+          version = match[1]
+          path = Path("go_music_dl/config.yaml")
+          original = path.read_bytes()
+          pattern = rb'(?m)^(version:[ \t]*")([0-9]+\.[0-9]+\.[0-9]+)("[ \t]*(?:#[^\r\n]*)?\r?$)'
+          entries = list(re.finditer(pattern, original))
+          if len(entries) != 1:
+              raise SystemExit("Expected exactly one quoted version in config.yaml")
+          entry = entries[0]
+          current = entry[2].decode("ascii")
+          if tuple(map(int, version.split("."))) <= tuple(map(int, current.split("."))):
+              print(f"No newer version: local {current}, upstream {version}")
+          else:
+              path.write_bytes(original[:entry.start(2)] + version.encode("ascii") + original[entry.end(2):])
+              print(f"Add-on version: {current} -> {version}")
+          PY
+          if git diff --quiet -- go_music_dl/config.yaml; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- go_music_dl/config.yaml
+          git commit -m "chore: sync GoMusicDL version to ${tag#v}"
+          git push origin HEAD:main
