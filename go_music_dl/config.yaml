@@ -1,5 +1,5 @@
 name: GoMusicDL Backend
-version: "1.0.0"
+version: "1.1.7"
 slug: go_music_dl
 description: Go Music DL Web backend for the Songloft GoMusicDL plugin
 url: https://github.com/guohuiyuan/go-music-dl
